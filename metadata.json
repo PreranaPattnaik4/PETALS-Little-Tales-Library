@@ -1,5 +1,8 @@
 {
   "name": "Moonlight Magic Studio",
   "description": "A premium children's digital storytelling and reading platform with interactive audio-synced books and multi-profile support.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
