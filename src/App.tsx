@@ -20,37 +20,70 @@ import { StoryDetails } from './components/StoryDetails';
 import { FlipbookReader } from './components/FlipbookReader';
 import { ProfilesView } from './components/ProfilesView';
 import { ActivitiesView } from './components/ActivitiesView';
+import heroBackdropImg from './assets/images/hero_petals_storytime_1798456218538.jpg';
+import {
+  STATIC_FALLBACK_BOOKS,
+  getStaticChildren,
+  addStaticChild,
+  getStaticProgress,
+  saveStaticProgress,
+} from './data/staticFallback';
 
 // --- Preserved Brand & Landing Components ---
 
 const Logo = ({
   isBedtime,
   size = 'md',
+  forceWhite = false,
 }: {
   isBedtime: boolean;
   size?: 'md' | 'lg';
   forceWhite?: boolean;
-}) => (
-  <div className="flex items-center">
-    <motion.div
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      className="relative"
-    >
-      <img
-        src="https://www.dropbox.com/scl/fi/usu5dze8fiktjjdnpxm0g/PETALS-CREATIVE-STUDIO-LOGO.png?rlkey=6gmfrdkeeernlx58edausnbah&st=4xbvuh5b&raw=1"
-        alt="PETALS Little Tales — PETALS Creative Studio"
-        className={`${
-          size === 'lg' ? 'h-40 md:h-64' : 'h-20 md:h-40'
-        } w-auto object-contain transition-transform hover:scale-105 duration-300`}
-        referrerPolicy="no-referrer"
-      />
-      {isBedtime && (
-        <div className="absolute inset-0 bg-indigo-500/10 mix-blend-overlay pointer-events-none" />
-      )}
-    </motion.div>
-  </div>
-);
+}) => {
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  return (
+    <div className="flex items-center">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.92 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className={`relative overflow-hidden transition-all duration-300 ${
+          forceWhite
+            ? 'rounded-3xl bg-[#FFFDF9]/95 px-4 py-2.5 shadow-[0_14px_35px_rgba(0,0,0,0.22)] border border-white/80'
+            : isBedtime
+              ? 'rounded-2xl bg-white/95 p-2 shadow-md'
+              : ''
+        }`}
+      >
+        {logoFailed ? (
+          <div className="flex items-center gap-2 px-2 py-1 text-stone-800">
+            <Sparkles size={22} className="text-amber-600 shrink-0" />
+            <div className="leading-tight">
+              <span className="block font-serif text-lg font-bold tracking-tight">PETALS</span>
+              <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-stone-500">
+                Creative Studio
+              </span>
+            </div>
+          </div>
+        ) : (
+          <img
+            src="https://www.dropbox.com/scl/fi/usu5dze8fiktjjdnpxm0g/PETALS-CREATIVE-STUDIO-LOGO.png?rlkey=6gmfrdkeeernlx58edausnbah&st=4xbvuh5b&raw=1"
+            alt="PETALS Little Tales — PETALS Creative Studio"
+            onError={() => setLogoFailed(true)}
+            className={`${
+              forceWhite
+                ? 'h-16 sm:h-20 md:h-24'
+                : size === 'lg'
+                  ? 'h-32 md:h-48'
+                  : 'h-20 md:h-32'
+            } w-auto object-contain transition-transform hover:scale-105 duration-300`}
+            referrerPolicy="no-referrer"
+          />
+        )}
+      </motion.div>
+    </div>
+  );
+};
 
 const Sidebar = ({
   isBedtime,
@@ -306,16 +339,15 @@ const Hero = ({
   onStartTrial: () => void;
   onBrowseSample: () => void;
 }) => (
-  <section className="relative min-h-[95vh] flex items-center pt-40 pb-48 px-6 sm:px-12 overflow-hidden">
-    {/* Preserved Background Image */}
+  <section className="relative min-h-[95vh] flex items-center pt-40 pb-48 px-6 sm:px-12 overflow-hidden bg-indigo-950">
+    {/* Locally Bundled Hero Artwork (works across static & full-stack hosting) */}
     <div className="absolute inset-0 z-0">
       <img
-        src="https://www.dropbox.com/scl/fi/igwmfjc0w97h0sjvye4oj/Blue-and-Yellow-Illustrative-Kids-Kids-Camp-Event-Flyer-Website.png?rlkey=k15984a2i0hmpnq90kcw3v17x&st=s1aqalbn&raw=1"
+        src={heroBackdropImg}
         alt="PETALS Little Tales storytime illustration"
         className="w-full h-full object-cover"
-        referrerPolicy="no-referrer"
       />
-      <div className="absolute inset-0 bg-black/45" />
+      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-950/50 to-slate-950/35" />
     </div>
 
     <div className="max-w-7xl mx-auto w-full grid lg:grid-cols-2 gap-16 lg:gap-20 items-center relative z-10">
@@ -399,13 +431,14 @@ export default function App() {
   const [ageFilter, setAgeFilter] = useState<string>('All');
 
   const librarySearchRef = useRef<HTMLInputElement | null>(null);
+  const isStaticModeRef = useRef<boolean>(false);
 
   // Keep Tailwind v4 dark variant synced with Bedtime Mode
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isBedtime);
   }, [isBedtime]);
 
-  // Initial load: books & child profiles
+  // Initial load: try live backend API first, cleanly fall back to bundled catalogue on static hosts (e.g. Netlify)
   useEffect(() => {
     const fetchData = async () => {
       try {
@@ -414,13 +447,17 @@ export default function App() {
           fetch('/api/children/1'),
         ]);
 
-        if (!booksRes.ok || !childrenRes.ok) {
-          throw new Error('Could not load library data.');
+        const booksIsJson = booksRes.headers.get('content-type')?.includes('application/json');
+        const childrenIsJson = childrenRes.headers.get('content-type')?.includes('application/json');
+
+        if (!booksRes.ok || !childrenRes.ok || !booksIsJson || !childrenIsJson) {
+          throw new Error('Static hosting mode');
         }
 
         const booksData = (await booksRes.json()) as Book[];
         const childrenData = (await childrenRes.json()) as Child[];
 
+        isStaticModeRef.current = false;
         setBooks(booksData);
         setChildren(childrenData);
 
@@ -437,9 +474,14 @@ export default function App() {
           setChildren([fallbackChild]);
           setSelectedChild(fallbackChild);
         }
-      } catch (err) {
-        console.error('Failed to fetch data', err);
-        setLoadingError('We could not load the story catalogue right now.');
+      } catch {
+        // Gracefully use the bundled 10-book illustrated catalogue + localStorage profiles
+        isStaticModeRef.current = true;
+        const staticChildren = getStaticChildren();
+        setBooks(STATIC_FALLBACK_BOOKS);
+        setChildren(staticChildren);
+        setSelectedChild(staticChildren[0] ?? null);
+        setLoadingError(null);
       } finally {
         setLoading(false);
       }
@@ -449,14 +491,21 @@ export default function App() {
 
   // Load saved reading progress whenever selected child changes
   const fetchProgress = useCallback(async (childId: number) => {
+    if (isStaticModeRef.current) {
+      setProgressList(getStaticProgress(childId));
+      return;
+    }
     try {
       const res = await fetch(`/api/progress/${childId}`);
-      if (res.ok) {
+      const isJson = res.headers.get('content-type')?.includes('application/json');
+      if (res.ok && isJson) {
         const data = (await res.json()) as Progress[];
         setProgressList(data);
+        return;
       }
-    } catch (err) {
-      console.error('Failed to load reading progress', err);
+      setProgressList(getStaticProgress(childId));
+    } catch {
+      setProgressList(getStaticProgress(childId));
     }
   }, []);
 
@@ -497,8 +546,13 @@ export default function App() {
         return [nextEntry, ...rest];
       });
 
+      if (isStaticModeRef.current) {
+        saveStaticProgress(selectedChild.id, bookId, lastPage, completed);
+        return;
+      }
+
       try {
-        await fetch('/api/progress', {
+        const res = await fetch('/api/progress', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -508,43 +562,73 @@ export default function App() {
             completed,
           }),
         });
-      } catch (err) {
-        console.error('Failed to save reading progress', err);
+        if (!res.ok) {
+          saveStaticProgress(selectedChild.id, bookId, lastPage, completed);
+        }
+      } catch {
+        saveStaticProgress(selectedChild.id, bookId, lastPage, completed);
       }
     },
     [selectedChild]
   );
 
-  // Open Story Details view (fetches full record including page count/metadata)
-  const openStoryDetails = useCallback(async (book: Book) => {
-    setSelectedStory(book);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    try {
-      const res = await fetch(`/api/books/${book.id}`);
-      if (res.ok) {
-        const fullBook = (await res.json()) as Book;
-        setSelectedStory(fullBook);
+  // Open Story Details view (fetches full record or resolves locally in static mode)
+  const openStoryDetails = useCallback(
+    async (book: Book) => {
+      setSelectedStory(book);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (isStaticModeRef.current || (book.pages && book.pages.length > 0)) {
+        return;
       }
-    } catch (err) {
-      console.error('Failed to load story details', err);
-    }
-  }, []);
+      try {
+        const res = await fetch(`/api/books/${book.id}`);
+        const isJson = res.headers.get('content-type')?.includes('application/json');
+        if (res.ok && isJson) {
+          const fullBook = (await res.json()) as Book;
+          setSelectedStory(fullBook);
+        }
+      } catch {
+        const staticMatch = STATIC_FALLBACK_BOOKS.find(
+          (b) => b.id === book.id || b.story_id === book.story_id
+        );
+        if (staticMatch) setSelectedStory(staticMatch);
+      }
+    },
+    []
+  );
 
   // Open Flipbook Reader directly at page 1 or saved page
-  const openFlipbook = useCallback(async (bookOrId: Book | number, startPage = 1) => {
-    const id = typeof bookOrId === 'number' ? bookOrId : bookOrId.id;
-    try {
-      const res = await fetch(`/api/books/${id}`);
-      if (!res.ok) throw new Error('Story not found');
-      const fullBook = (await res.json()) as Book;
-      setActiveBook({ book: fullBook, startPage });
-    } catch (err) {
-      console.error('Failed to open book', err);
-      if (typeof bookOrId !== 'number') {
-        setActiveBook({ book: bookOrId, startPage });
+  const openFlipbook = useCallback(
+    async (bookOrId: Book | number, startPage = 1) => {
+      const id = typeof bookOrId === 'number' ? bookOrId : bookOrId.id;
+      const localMatch =
+        (typeof bookOrId !== 'number' && bookOrId.pages && bookOrId.pages.length > 0
+          ? bookOrId
+          : undefined) ||
+        books.find((b) => b.id === id && b.pages && b.pages.length > 0) ||
+        STATIC_FALLBACK_BOOKS.find((b) => b.id === id);
+
+      if (isStaticModeRef.current && localMatch) {
+        setActiveBook({ book: localMatch, startPage });
+        return;
       }
-    }
-  }, []);
+
+      try {
+        const res = await fetch(`/api/books/${id}`);
+        const isJson = res.headers.get('content-type')?.includes('application/json');
+        if (!res.ok || !isJson) throw new Error('Story not found');
+        const fullBook = (await res.json()) as Book;
+        setActiveBook({ book: fullBook, startPage });
+      } catch {
+        if (localMatch) {
+          setActiveBook({ book: localMatch, startPage });
+        } else if (typeof bookOrId !== 'number') {
+          setActiveBook({ book: bookOrId, startPage });
+        }
+      }
+    },
+    [books]
+  );
 
   const handleNavigate = (view: AppView) => {
     setSelectedStory(null);
@@ -561,15 +645,28 @@ export default function App() {
   };
 
   const handleCreateChild = async (name: string, ageGroup: string) => {
-    const res = await fetch('/api/children', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ parent_id: 1, name, age_group: ageGroup, avatar: '' }),
-    });
-    if (!res.ok) throw new Error('Failed to create profile');
-    const created = (await res.json()) as Child;
-    setChildren((prev) => [...prev, created]);
-    setSelectedChild(created);
+    if (isStaticModeRef.current) {
+      const created = addStaticChild(name, ageGroup);
+      setChildren((prev) => [...prev, created]);
+      setSelectedChild(created);
+      return;
+    }
+    try {
+      const res = await fetch('/api/children', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parent_id: 1, name, age_group: ageGroup, avatar: '' }),
+      });
+      const isJson = res.headers.get('content-type')?.includes('application/json');
+      if (!res.ok || !isJson) throw new Error('Fallback to local profile');
+      const created = (await res.json()) as Child;
+      setChildren((prev) => [...prev, created]);
+      setSelectedChild(created);
+    } catch {
+      const created = addStaticChild(name, ageGroup);
+      setChildren((prev) => [...prev, created]);
+      setSelectedChild(created);
+    }
   };
 
   const ensureChildAndNavigate = (targetView: AppView) => {
